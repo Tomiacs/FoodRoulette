@@ -32,13 +32,17 @@
     <section class="controls-card" aria-label="Pörgetés beállításai">
       <div class="control-group">
         <span class="control-label">Melyik listából pörgessünk?</span>
-        <div class="segmented" role="radiogroup" aria-label="Lista mód">
+        <div class="segmented segmented-3" role="radiogroup" aria-label="Lista mód">
           <button type="button" class="seg-btn active" data-mode="own" aria-checked="true">
             🏠 Csak a saját listánk
             <span class="count-pill" id="countOwn">0</span>
           </button>
+          <button type="button" class="seg-btn" data-mode="both" aria-checked="false">
+            ✨ Saját + kiegészített
+            <span class="count-pill" id="countBoth">0</span>
+          </button>
           <button type="button" class="seg-btn" data-mode="extended" aria-checked="false">
-            ✨ Kiegészített lista (+ népszerű ötletek)
+            🆕 Csak az új ötletek
             <span class="count-pill" id="countExtended">0</span>
           </button>
         </div>
@@ -56,14 +60,15 @@
       <section class="wheel-panel" aria-label="Kajarulett kerék">
         <div class="ticker-bar" aria-live="polite">
           <span class="ticker-dot"></span>
-          <span id="liveTicker" class="ticker-text">Kattints a Pörgetés gombra!</span>
+          <span id="liveTicker" class="ticker-text">Pörgess gombbal, vagy húzd meg a kereket!</span>
         </div>
 
         <div class="wheel-wrapper">
           <div class="wheel-pointer" aria-hidden="true"></div>
-          <canvas id="wheelCanvas" width="520" height="520"></canvas>
+          <canvas id="wheelCanvas" width="520" height="520" aria-label="Forgatható ételkerék"></canvas>
           <button id="centerSpinBtn" class="center-spin-btn" type="button" aria-label="Kerék megpörgetése">
-            <span>PÖRGESS!</span>
+            <span class="center-spin-icon" aria-hidden="true">🎡</span>
+            <span class="center-spin-text">PÖRGESS</span>
           </button>
         </div>
 
@@ -76,6 +81,7 @@
           </button>
         </div>
         <p id="wheelHint" class="wheel-hint"></p>
+        <p class="wheel-drag-tip">💡 Tipp: Egérrel vagy mobilon ujjal is megpörgetheted közvetlenül a kereket!</p>
       </section>
 
       <aside class="result-panel" aria-label="Pörgetés eredménye">
@@ -83,13 +89,14 @@
           <div class="empty-emoji">🤔</div>
           <h2>Nem tudod, mi legyen a kaja?</h2>
           <p>
-            Válaszd ki felül, hogy csak a <strong>saját listátokból</strong> vagy a
-            <strong>kiegészített listából</strong> pörgessünk, válassz kategóriát, és indítsd el a rulettet!
+            Válaszd ki felül, hogy csak a <strong>saját listátokból</strong>, a
+            <strong>kiegészített listából</strong> vagy <strong>csak az új ötletekből</strong> pörgessünk, válassz kategóriát, és indítsd el a rulettet!
           </p>
           <ul class="mini-features">
             <li>🎯 Kategóriánként vagy az összes ételből egyszerre pörgethetsz</li>
+            <li>🖱️ A kereket gombbal, egérrel vagy ujjal is megpörgetheted</li>
             <li>🥔 Főételek mellé automatikusan ajánlunk passzoló köretet</li>
-            <li>✨ A kiegészített listában új ötleteket is kipróbálhattok</li>
+            <li>📖 Bármelyik ételhez egy kattintással kereshetsz receptet</li>
           </ul>
         </div>
 
@@ -106,9 +113,14 @@
           <div id="sideDishBox" class="side-dish-box hidden">
             <div class="side-dish-header">
               <span id="sideDishLabel" class="side-dish-label">🥔 Javasolt köret mellé</span>
-              <button id="rerollSideBtn" class="mini-reroll-btn" type="button">
-                🎲 Másik köret
-              </button>
+              <div class="side-dish-header-actions">
+                <button id="findSideRecipeBtn" class="mini-reroll-btn" type="button" title="Recept keresése ehhez a körethez">
+                  📖 Recept
+                </button>
+                <button id="rerollSideBtn" class="mini-reroll-btn" type="button">
+                  🎲 Másik köret
+                </button>
+              </div>
             </div>
             <div class="side-dish-content">
               <strong id="sideDishName" class="side-dish-name">Krumplipüré</strong>
@@ -119,6 +131,9 @@
           <div class="result-actions">
             <button id="spinAgainBtn" class="primary-btn" type="button">
               🎡 Újra pörgetek
+            </button>
+            <button id="findRecipeBtn" class="secondary-btn recipe-btn" type="button">
+              📖 Recept keresése
             </button>
           </div>
         </div>
@@ -135,7 +150,7 @@
         <div>
           <h2>Étellista áttekintése</h2>
           <p class="catalog-sub">
-            Az importált CSV listátok és a kiegészített ötletek egy helyen. Ékezet nélkül is kereshetsz.
+            Az importált CSV listátok és az új ötletek egy helyen. Ékezet nélkül is kereshetsz, és minden ételnél megnyithatod a receptkeresőt.
           </p>
         </div>
         <div class="catalog-filters">
@@ -165,6 +180,29 @@
         Kajarulett • Fix adatokkal működő, adatbázis nélküli webes alkalmazás (GitHub Pages kompatibilis).
       </p>
     </footer>
+  </div>
+
+  <!-- Receptkereső modal -->
+  <div id="recipeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="recipeModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">📖 Receptkereső</span>
+          <h2 id="recipeModalTitle" class="modal-title">Étel neve</h2>
+        </div>
+        <button id="closeRecipeModal" class="modal-close-btn" type="button" aria-label="Bezárás">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <label class="modal-label" for="recipeQueryInput">Keresőkifejezés (szabadon módosítható):</label>
+        <input id="recipeQueryInput" type="text" class="modal-input" />
+
+        <p class="modal-sub">Válassz egy receptforrást (új lapon nyílik meg):</p>
+        <div id="recipeLinks" class="recipe-links-grid">
+          <!-- JS tölti fel -->
+        </div>
+      </div>
+    </div>
   </div>
 </body>
 </html>

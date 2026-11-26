@@ -14,7 +14,7 @@
   ];
 
   const state = {
-    listMode: 'own', // 'own' | 'extended'
+    listMode: 'own', // 'own' | 'both' | 'extended'
     category: 'foetelek',
     soundEnabled: true,
     spinning: false,
@@ -22,7 +22,15 @@
     wheelItems: [],
     lastResult: null,
     lastSideDish: null,
-    history: []
+    history: [],
+    drag: {
+      active: false,
+      pointerId: null,
+      lastPointerAngle: 0,
+      totalMoved: 0,
+      lastSliceIdx: -1,
+      samples: []
+    }
   };
 
   // DOM elemek
@@ -31,6 +39,7 @@
     soundIcon: document.getElementById('soundIcon'),
     totalVisibleCount: document.getElementById('totalVisibleCount'),
     countOwn: document.getElementById('countOwn'),
+    countBoth: document.getElementById('countBoth'),
     countExtended: document.getElementById('countExtended'),
     categoryPills: document.getElementById('categoryPills'),
     modeButtons: Array.from(document.querySelectorAll('.seg-btn')),
@@ -50,13 +59,20 @@
     sideDishLabel: document.getElementById('sideDishLabel'),
     sideDishName: document.getElementById('sideDishName'),
     sideDishSource: document.getElementById('sideDishSource'),
+    findSideRecipeBtn: document.getElementById('findSideRecipeBtn'),
     rerollSideBtn: document.getElementById('rerollSideBtn'),
     spinAgainBtn: document.getElementById('spinAgainBtn'),
+    findRecipeBtn: document.getElementById('findRecipeBtn'),
     historyBox: document.getElementById('historyBox'),
     historyList: document.getElementById('historyList'),
     searchInput: document.getElementById('searchInput'),
     catalogSourceFilter: document.getElementById('catalogSourceFilter'),
-    catalogGrid: document.getElementById('catalogGrid')
+    catalogGrid: document.getElementById('catalogGrid'),
+    recipeModal: document.getElementById('recipeModal'),
+    recipeModalTitle: document.getElementById('recipeModalTitle'),
+    recipeQueryInput: document.getElementById('recipeQueryInput'),
+    recipeLinks: document.getElementById('recipeLinks'),
+    closeRecipeModal: document.getElementById('closeRecipeModal')
   };
 
   const ctx = el.canvas.getContext('2d');
@@ -83,6 +99,9 @@
   function getPoolByMode(mode = state.listMode) {
     if (mode === 'own') {
       return window.FOOD_ITEMS.filter((item) => item.source === 'own');
+    }
+    if (mode === 'extended') {
+      return window.FOOD_ITEMS.filter((item) => item.source === 'extended');
     }
     return window.FOOD_ITEMS;
   }
@@ -112,13 +131,16 @@
       el.wheelHint.textContent = `${pool.length} étel van ezen a keréken.`;
     } else {
       let sample = shuffleArray(pool).slice(0, MAX_WHEEL_SLICES);
-      if (forcedWinner && !sample.some((x) => x.name === forcedWinner.name && x.category === forcedWinner.category)) {
+      if (
+        forcedWinner &&
+        !sample.some((x) => x.name === forcedWinner.name && x.category === forcedWinner.category)
+      ) {
         sample[0] = forcedWinner;
         sample = shuffleArray(sample);
       }
       state.wheelItems = sample;
       el.reshuffleBtn.classList.remove('hidden');
-      el.wheelHint.textContent = `A teljes kategóriából (${pool.length} étel) véletlenszerűen 24 szelet látható a keréken — pörgetéskor a teljes listából sorsolunk!`;
+      el.wheelHint.textContent = `A teljes kategóriából (${pool.length} étel) véletlenszerűen 24 szelet látható a keréken — gombos pörgetéskor a teljes listából sorsolunk!`;
     }
   }
 
@@ -196,7 +218,6 @@
     const items = state.wheelItems;
     if (!items.length) return -1;
     const sliceAngle = (Math.PI * 2) / items.length;
-    // A mutató felül van (-Math.PI / 2 irányban)
     const pointerAngle = -Math.PI / 2;
     let rel = (pointerAngle - angle) % (Math.PI * 2);
     if (rel < 0) rel += Math.PI * 2;
@@ -236,7 +257,6 @@
       ctx.arc(cx, cy, radius, startAngle, endAngle);
       ctx.closePath();
 
-      // Elkerüljük, hogy az utolsó szelet ugyanaz a szín legyen, mint az első
       let colorIndex = i % SLICE_PALETTE.length;
       if (i === n - 1 && n > 1 && colorIndex === 0) {
         colorIndex = 2;
@@ -248,7 +268,6 @@
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.stroke();
 
-      // Szöveg a cikkelyben
       ctx.translate(cx, cy);
       ctx.rotate(startAngle + sliceAngle / 2);
 
@@ -270,10 +289,12 @@
 
   function updateCountsAndPills() {
     const ownCount = getPoolByMode('own').length;
+    const bothCount = getPoolByMode('both').length;
     const extCount = getPoolByMode('extended').length;
     const activePool = getPoolByMode(state.listMode);
 
     el.countOwn.textContent = ownCount;
+    el.countBoth.textContent = bothCount;
     el.countExtended.textContent = extCount;
     el.totalVisibleCount.textContent = activePool.length;
 
@@ -309,7 +330,6 @@
         mainDish.preferredSides.includes(side.name)
       );
       if (preferredInPool.length) {
-        // 75% eséllyel a legjobban passzoló köretek közül választ, 25% eséllyel bármelyik elérhetőből
         if (Math.random() < 0.75 || excludeName) {
           candidates = preferredInPool;
         }
@@ -347,7 +367,6 @@
 
     el.resultEmpty.classList.add('hidden');
     el.resultCard.classList.remove('hidden');
-    // Animáció újraindítása
     el.resultCard.style.animation = 'none';
     void el.resultCard.offsetWidth;
     el.resultCard.style.animation = '';
@@ -357,7 +376,7 @@
       el.resultSourceBadge.textContent = '🏠 Saját lista';
       el.resultSourceBadge.classList.add('is-own');
     } else {
-      el.resultSourceBadge.textContent = '✨ Kiegészített ötlet';
+      el.resultSourceBadge.textContent = '🆕 Új ötlet';
       el.resultSourceBadge.classList.remove('is-own');
     }
 
@@ -370,7 +389,6 @@
       el.resultNote.classList.add('hidden');
     }
 
-    // Köret ajánlása főételekhez (vagy fordított ajánlás, ha köretet pörgetett)
     let side = null;
     if (dish.category === 'foetelek' || dish.sideMode === 'required' || dish.sideMode === 'optional') {
       side = pickSideDish(dish);
@@ -383,6 +401,7 @@
             ? '🥗 Opcionális kiegészítő / köret mellé'
             : '🥔 Javasolt köret mellé';
         el.rerollSideBtn.textContent = '🎲 Másik köret';
+        el.findSideRecipeBtn.title = `Recept keresése: ${side.name}`;
         el.sideDishName.textContent = side.name;
         el.sideDishSource.textContent =
           side.source === 'own' ? 'Saját lista' : 'Új ötlet';
@@ -396,6 +415,7 @@
         el.sideDishBox.classList.remove('hidden');
         el.sideDishLabel.textContent = '🍖 Ehhez passzoló főétel';
         el.rerollSideBtn.textContent = '🎲 Másik főétel';
+        el.findSideRecipeBtn.title = `Recept keresése: ${pairingMain.name}`;
         el.sideDishName.textContent = pairingMain.name;
         el.sideDishSource.textContent =
           pairingMain.source === 'own' ? 'Saját lista' : 'Új ötlet';
@@ -407,7 +427,6 @@
       el.sideDishBox.classList.add('hidden');
     }
 
-    // Munkamenet előzmény frissítése (nem tárolunk semmit tartósan)
     state.history.unshift({
       dish,
       side: dish.category === 'koretek' ? null : side
@@ -444,39 +463,16 @@
     });
   }
 
-  function spinWheel() {
-    if (state.spinning) return;
-    const fullPool = getActiveCategoryPool();
-    if (!fullPool.length) return;
+  function setSpinningUI(isSpinning) {
+    state.spinning = isSpinning;
+    el.spinBtn.disabled = isSpinning;
+    el.centerSpinBtn.disabled = isSpinning;
+    el.reshuffleBtn.disabled = isSpinning;
+  }
 
-    state.spinning = true;
-    el.spinBtn.disabled = true;
-    el.centerSpinBtn.disabled = true;
-    el.reshuffleBtn.disabled = true;
-
-    // Teljes aktív körből sorsolunk egyenlő eséllyel
-    const winner = fullPool[Math.floor(Math.random() * fullPool.length)];
-    prepareWheelItems(winner);
-
-    const n = state.wheelItems.length;
-    const sliceAngle = (Math.PI * 2) / n;
-    const winnerIndex = state.wheelItems.findIndex(
-      (item) => item.name === winner.name && item.category === winner.category
-    );
-
-    // Kiszámoljuk, hová kell érkeznie a kerék szögének, hogy a felső mutató (-PI/2) a győztes cikkelybe essen
-    const pointerAngle = -Math.PI / 2;
-    const offsetInSlice = (0.2 + Math.random() * 0.6) * sliceAngle;
-    const desiredMod = pointerAngle - (winnerIndex * sliceAngle + offsetInSlice);
-
-    const currentMod = state.currentAngle % (Math.PI * 2);
-    let deltaMod = (desiredMod - currentMod) % (Math.PI * 2);
-    if (deltaMod < 0) deltaMod += Math.PI * 2;
-
-    const extraTurns = (5 + Math.floor(Math.random() * 3)) * Math.PI * 2;
+  function animateWheelToDelta(totalDelta, duration, forcedWinner = null) {
+    setSpinningUI(true);
     const startAngle = state.currentAngle;
-    const totalDelta = extraTurns + deltaMod;
-    const duration = 4100;
     const startTime = performance.now();
     let lastSliceIdx = getCurrentSliceIndex(startAngle);
 
@@ -504,17 +500,194 @@
       if (progress < 1) {
         requestAnimationFrame(frame);
       } else {
-        state.spinning = false;
-        el.spinBtn.disabled = false;
-        el.centerSpinBtn.disabled = false;
-        el.reshuffleBtn.disabled = false;
-        el.liveTicker.textContent = `🎉 ${winner.name}`;
-        playWinSound();
-        renderResult(winner);
+        setSpinningUI(false);
+        const finalIdx = getCurrentSliceIndex(state.currentAngle);
+        const winner = forcedWinner || state.wheelItems[finalIdx];
+        if (winner) {
+          el.liveTicker.textContent = `🎉 ${winner.name}`;
+          playWinSound();
+          renderResult(winner);
+        }
       }
     }
 
     requestAnimationFrame(frame);
+  }
+
+  function spinWheel() {
+    if (state.spinning || state.drag.active) return;
+    const fullPool = getActiveCategoryPool();
+    if (!fullPool.length) return;
+
+    const winner = fullPool[Math.floor(Math.random() * fullPool.length)];
+    prepareWheelItems(winner);
+
+    const n = state.wheelItems.length;
+    const sliceAngle = (Math.PI * 2) / n;
+    const winnerIndex = state.wheelItems.findIndex(
+      (item) => item.name === winner.name && item.category === winner.category
+    );
+
+    const pointerAngle = -Math.PI / 2;
+    const offsetInSlice = (0.2 + Math.random() * 0.6) * sliceAngle;
+    const desiredMod = pointerAngle - (winnerIndex * sliceAngle + offsetInSlice);
+
+    const currentMod = state.currentAngle % (Math.PI * 2);
+    let deltaMod = (desiredMod - currentMod) % (Math.PI * 2);
+    if (deltaMod < 0) deltaMod += Math.PI * 2;
+
+    const extraTurns = (5 + Math.floor(Math.random() * 3)) * Math.PI * 2;
+    animateWheelToDelta(extraTurns + deltaMod, 4100, winner);
+  }
+
+  // Egérrel és érintéssel való tekerés / megpörgetés
+  function getPointerAngleOnWheel(clientX, clientY) {
+    const rect = el.canvas.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return Math.atan2(clientY - cy, clientX - cx);
+  }
+
+  function normalizeAngleDelta(delta) {
+    let d = delta;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  function handleCanvasPointerDown(e) {
+    if (state.spinning || !state.wheelItems.length) return;
+    if (e.button !== undefined && e.button !== 0) return;
+
+    el.canvas.setPointerCapture(e.pointerId);
+    el.canvas.classList.add('is-dragging');
+
+    const pointerAngle = getPointerAngleOnWheel(e.clientX, e.clientY);
+    state.drag = {
+      active: true,
+      pointerId: e.pointerId,
+      lastPointerAngle: pointerAngle,
+      totalMoved: 0,
+      lastSliceIdx: getCurrentSliceIndex(state.currentAngle),
+      samples: [{ angle: state.currentAngle, time: performance.now() }]
+    };
+  }
+
+  function handleCanvasPointerMove(e) {
+    if (!state.drag.active || e.pointerId !== state.drag.pointerId) return;
+
+    const pointerAngle = getPointerAngleOnWheel(e.clientX, e.clientY);
+    const delta = normalizeAngleDelta(pointerAngle - state.drag.lastPointerAngle);
+    state.drag.lastPointerAngle = pointerAngle;
+    state.drag.totalMoved += Math.abs(delta);
+
+    state.currentAngle += delta;
+    drawWheel();
+
+    const now = performance.now();
+    state.drag.samples.push({ angle: state.currentAngle, time: now });
+    state.drag.samples = state.drag.samples.filter((s) => now - s.time <= 120);
+
+    const activeIdx = getCurrentSliceIndex(state.currentAngle);
+    if (activeIdx >= 0 && state.wheelItems[activeIdx]) {
+      el.liveTicker.textContent = state.wheelItems[activeIdx].name;
+      if (activeIdx !== state.drag.lastSliceIdx) {
+        state.drag.lastSliceIdx = activeIdx;
+        playTickSound();
+      }
+    }
+  }
+
+  function handleCanvasPointerEnd(e) {
+    if (!state.drag.active || e.pointerId !== state.drag.pointerId) return;
+
+    el.canvas.classList.remove('is-dragging');
+    try {
+      if (el.canvas.hasPointerCapture(e.pointerId)) {
+        el.canvas.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Nincs teendő
+    }
+
+    const samples = state.drag.samples;
+    const totalMoved = state.drag.totalMoved;
+    state.drag.active = false;
+    state.drag.pointerId = null;
+
+    if (samples.length >= 2 && totalMoved > 0.06) {
+      const first = samples[0];
+      const last = samples[samples.length - 1];
+      const dt = (last.time - first.time) / 1000;
+      if (dt > 0.005) {
+        const velocity = (last.angle - first.angle) / dt; // rad / mp
+        if (Math.abs(velocity) > 1.6) {
+          const cappedVelocity = Math.max(-28, Math.min(28, velocity));
+          const sign = cappedVelocity >= 0 ? 1 : -1;
+          const speed = Math.abs(cappedVelocity);
+          // Lendület alapján 2..7 extra fordulat az elengedés irányába
+          const travel = sign * Math.max(Math.PI * 3, speed * 1.15);
+          const duration = Math.min(4600, Math.max(2400, 1900 + speed * 95));
+          animateWheelToDelta(travel, duration, null);
+          return;
+        }
+      }
+    }
+  }
+
+  // Receptkereső modal
+  function updateRecipeLinks(queryText) {
+    const q = queryText.trim();
+    const encoded = encodeURIComponent(q);
+
+    const providers = [
+      {
+        label: '🔍 Keresés a Google-ön',
+        url: `https://www.google.com/search?q=${encoded}`,
+        primary: true
+      },
+      {
+        label: '🍳 Street Kitchen',
+        url: `https://www.google.com/search?q=${encodeURIComponent(`site:streetkitchen.hu ${q}`)}`
+      },
+      {
+        label: '🥘 Nosalty',
+        url: `https://www.google.com/search?q=${encodeURIComponent(`site:nosalty.hu ${q}`)}`
+      },
+      {
+        label: '🍽️ Mindmegette',
+        url: `https://www.google.com/search?q=${encodeURIComponent(`site:mindmegette.hu ${q}`)}`
+      },
+      {
+        label: '▶️ YouTube videórecept',
+        url: `https://www.youtube.com/results?search_query=${encoded}`
+      }
+    ];
+
+    el.recipeLinks.innerHTML = '';
+    providers.forEach((p) => {
+      const a = document.createElement('a');
+      a.href = p.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.className = `recipe-link-card${p.primary ? ' is-primary' : ''}`;
+      a.textContent = p.label;
+      el.recipeLinks.appendChild(a);
+    });
+  }
+
+  function openRecipeModal(dishName) {
+    if (!dishName) return;
+    el.recipeModalTitle.textContent = dishName;
+    const defaultQuery = `${dishName} recept`;
+    el.recipeQueryInput.value = defaultQuery;
+    updateRecipeLinks(defaultQuery);
+    el.recipeModal.classList.remove('hidden');
+    el.recipeQueryInput.focus();
+  }
+
+  function closeRecipeModal() {
+    el.recipeModal.classList.add('hidden');
   }
 
   function renderCatalog() {
@@ -553,15 +726,35 @@
       const cat = getCategoryMeta(item.category);
       const card = document.createElement('div');
       card.className = `dish-chip${item.source === 'extended' ? ' is-extended' : ''}`;
-      card.innerHTML = `
-        <span class="dish-chip-title">${item.name}</span>
-        <div class="dish-chip-meta">
-          <span>${cat.icon} ${cat.label}</span>
-          <span class="${item.source === 'own' ? 'tag-own' : 'tag-ext'}">
-            ${item.source === 'own' ? 'Saját' : 'Új ötlet'}
-          </span>
-        </div>
+
+      const topRow = document.createElement('div');
+      topRow.className = 'dish-chip-top';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'dish-chip-title';
+      titleSpan.textContent = item.name;
+
+      const recipeBtn = document.createElement('button');
+      recipeBtn.type = 'button';
+      recipeBtn.className = 'dish-recipe-btn';
+      recipeBtn.textContent = '📖 Recept';
+      recipeBtn.title = `Recept keresése: ${item.name}`;
+      recipeBtn.addEventListener('click', () => openRecipeModal(item.name));
+
+      topRow.appendChild(titleSpan);
+      topRow.appendChild(recipeBtn);
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'dish-chip-meta';
+      metaRow.innerHTML = `
+        <span>${cat.icon} ${cat.label}</span>
+        <span class="${item.source === 'own' ? 'tag-own' : 'tag-ext'}">
+          ${item.source === 'own' ? 'Saját' : 'Új ötlet'}
+        </span>
       `;
+
+      card.appendChild(topRow);
+      card.appendChild(metaRow);
       el.catalogGrid.appendChild(card);
     });
   }
@@ -584,16 +777,24 @@
         prepareWheelItems();
         drawWheel();
         renderCatalog();
-        el.liveTicker.textContent =
-          mode === 'own'
-            ? '🏠 Saját lista aktív — pörgetésre kész!'
-            : '✨ Kiegészített lista aktív — pörgetésre kész!';
+
+        const modeMessages = {
+          own: '🏠 Saját lista aktív — pörgetésre kész!',
+          both: '✨ Saját + kiegészített lista aktív — pörgetésre kész!',
+          extended: '🆕 Csak az új ötletek aktívak — pörgetésre kész!'
+        };
+        el.liveTicker.textContent = modeMessages[mode] || 'Pörgetésre kész!';
       });
     });
 
     el.spinBtn.addEventListener('click', spinWheel);
     el.centerSpinBtn.addEventListener('click', spinWheel);
     el.spinAgainBtn.addEventListener('click', spinWheel);
+
+    el.canvas.addEventListener('pointerdown', handleCanvasPointerDown);
+    el.canvas.addEventListener('pointermove', handleCanvasPointerMove);
+    el.canvas.addEventListener('pointerup', handleCanvasPointerEnd);
+    el.canvas.addEventListener('pointercancel', handleCanvasPointerEnd);
 
     el.reshuffleBtn.addEventListener('click', () => {
       if (state.spinning) return;
@@ -612,6 +813,7 @@
         if (nextMain) {
           state.lastSideDish = nextMain;
           el.sideDishName.textContent = nextMain.name;
+          el.findSideRecipeBtn.title = `Recept keresése: ${nextMain.name}`;
           el.sideDishSource.textContent =
             nextMain.source === 'own' ? 'Saját lista' : 'Új ötlet';
         }
@@ -625,8 +827,30 @@
       if (nextSide) {
         state.lastSideDish = nextSide;
         el.sideDishName.textContent = nextSide.name;
+        el.findSideRecipeBtn.title = `Recept keresése: ${nextSide.name}`;
         el.sideDishSource.textContent =
           nextSide.source === 'own' ? 'Saját lista' : 'Új ötlet';
+      }
+    });
+
+    el.findRecipeBtn.addEventListener('click', () => {
+      if (state.lastResult) openRecipeModal(state.lastResult.name);
+    });
+
+    el.findSideRecipeBtn.addEventListener('click', () => {
+      if (state.lastSideDish) openRecipeModal(state.lastSideDish.name);
+    });
+
+    el.closeRecipeModal.addEventListener('click', closeRecipeModal);
+    el.recipeModal.addEventListener('click', (e) => {
+      if (e.target === el.recipeModal) closeRecipeModal();
+    });
+    el.recipeQueryInput.addEventListener('input', () => {
+      updateRecipeLinks(el.recipeQueryInput.value);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !el.recipeModal.classList.contains('hidden')) {
+        closeRecipeModal();
       }
     });
 
