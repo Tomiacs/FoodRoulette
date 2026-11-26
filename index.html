@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kajarulett – Mi legyen ma a kaja?</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./data.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">🍳</span>
+        <div>
+          <h1>Kajarulett</h1>
+          <p class="subtitle">Otthoni étellista &amp; véletlen menü-pörgető</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="soundToggle" class="icon-btn" type="button" aria-pressed="true" title="Hanghatások ki/be">
+          <span id="soundIcon">🔊</span>
+          <span class="btn-label">Hang</span>
+        </button>
+        <a href="#catalogSection" class="ghost-btn">
+          📋 Teljes lista (<span id="totalVisibleCount">0</span>)
+        </a>
+      </div>
+    </header>
+
+    <section class="controls-card" aria-label="Pörgetés beállításai">
+      <div class="control-group">
+        <span class="control-label">Melyik listából pörgessünk?</span>
+        <div class="segmented" role="radiogroup" aria-label="Lista mód">
+          <button type="button" class="seg-btn active" data-mode="own" aria-checked="true">
+            🏠 Csak a saját listánk
+            <span class="count-pill" id="countOwn">0</span>
+          </button>
+          <button type="button" class="seg-btn" data-mode="extended" aria-checked="false">
+            ✨ Kiegészített lista (+ népszerű ötletek)
+            <span class="count-pill" id="countExtended">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span class="control-label">Kategória kiválasztása</span>
+        <div id="categoryPills" class="category-pills" role="tablist" aria-label="Kategóriák">
+          <!-- JS tölti fel -->
+        </div>
+      </div>
+    </section>
+
+    <main class="stage">
+      <section class="wheel-panel" aria-label="Kajarulett kerék">
+        <div class="ticker-bar" aria-live="polite">
+          <span class="ticker-dot"></span>
+          <span id="liveTicker" class="ticker-text">Kattints a Pörgetés gombra!</span>
+        </div>
+
+        <div class="wheel-wrapper">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <canvas id="wheelCanvas" width="520" height="520"></canvas>
+          <button id="centerSpinBtn" class="center-spin-btn" type="button" aria-label="Kerék megpörgetése">
+            <span>PÖRGESS!</span>
+          </button>
+        </div>
+
+        <div class="wheel-actions">
+          <button id="spinBtn" class="primary-btn" type="button">
+            🎡 Pörgetés indítása
+          </button>
+          <button id="reshuffleBtn" class="secondary-btn hidden" type="button" title="Másik 24 étel felrakása a kerékre a teljes listából">
+            🔀 Kerék frissítése
+          </button>
+        </div>
+        <p id="wheelHint" class="wheel-hint"></p>
+      </section>
+
+      <aside class="result-panel" aria-label="Pörgetés eredménye">
+        <div id="resultEmpty" class="result-card empty-state">
+          <div class="empty-emoji">🤔</div>
+          <h2>Nem tudod, mi legyen a kaja?</h2>
+          <p>
+            Válaszd ki felül, hogy csak a <strong>saját listátokból</strong> vagy a
+            <strong>kiegészített listából</strong> pörgessünk, válassz kategóriát, és indítsd el a rulettet!
+          </p>
+          <ul class="mini-features">
+            <li>🎯 Kategóriánként vagy az összes ételből egyszerre pörgethetsz</li>
+            <li>🥔 Főételek mellé automatikusan ajánlunk passzoló köretet</li>
+            <li>✨ A kiegészített listában új ötleteket is kipróbálhattok</li>
+          </ul>
+        </div>
+
+        <div id="resultCard" class="result-card winner-state hidden" aria-live="polite">
+          <div class="result-badges">
+            <span id="resultCategoryBadge" class="badge badge-cat">Főételek</span>
+            <span id="resultSourceBadge" class="badge badge-source">Saját lista</span>
+          </div>
+
+          <p class="result-kicker">A mai nyertes étel:</p>
+          <h2 id="resultTitle" class="result-title">Kirántott hús</h2>
+          <p id="resultNote" class="result-note hidden"></p>
+
+          <div id="sideDishBox" class="side-dish-box hidden">
+            <div class="side-dish-header">
+              <span id="sideDishLabel" class="side-dish-label">🥔 Javasolt köret mellé</span>
+              <button id="rerollSideBtn" class="mini-reroll-btn" type="button">
+                🎲 Másik köret
+              </button>
+            </div>
+            <div class="side-dish-content">
+              <strong id="sideDishName" class="side-dish-name">Krumplipüré</strong>
+              <span id="sideDishSource" class="side-source-tag">Saját lista</span>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button id="spinAgainBtn" class="primary-btn" type="button">
+              🎡 Újra pörgetek
+            </button>
+          </div>
+        </div>
+
+        <div id="historyBox" class="history-card hidden">
+          <h3>Legutóbbi pörgetések (ebben a munkamenetben)</h3>
+          <ul id="historyList" class="history-list"></ul>
+        </div>
+      </aside>
+    </main>
+
+    <section id="catalogSection" class="catalog-section" aria-label="Étellista böngészése">
+      <div class="catalog-header">
+        <div>
+          <h2>Étellista áttekintése</h2>
+          <p class="catalog-sub">
+            Az importált CSV listátok és a kiegészített ötletek egy helyen. Ékezet nélkül is kereshetsz.
+          </p>
+        </div>
+        <div class="catalog-filters">
+          <input
+            id="searchInput"
+            type="search"
+            class="search-input"
+            placeholder="Keresés pl. csibe, porkolt, leves..."
+            aria-label="Keresés az ételek között"
+          />
+          <select id="catalogSourceFilter" class="source-select" aria-label="Forrás szűrő">
+            <option value="active">Aktív lista szerint</option>
+            <option value="own">Csak saját lista</option>
+            <option value="extended">Csak új ötletek</option>
+            <option value="all">Mindegyik</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="catalogGrid" class="catalog-grid">
+        <!-- JS tölti fel -->
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>
+        Kajarulett • Fix adatokkal működő, adatbázis nélküli webes alkalmazás (GitHub Pages kompatibilis).
+      </p>
+    </footer>
+  </div>
+</body>
+</html>
